@@ -1,6 +1,6 @@
 import { createAnalysis, getAnalysisResult, getAnalysisStatus } from './lib/api.js'
 import { processingModel, validateVideoFile } from './lib/state.js'
-import { formatDuration, formatResolution } from './lib/format.js'
+import { renderResultsPage } from './lib/view.js'
 
 const $ = (id) => document.getElementById(id)
 const landing = $('landing')
@@ -88,7 +88,7 @@ async function startAnalysis(file) {
     activeJobId = jobId
     currentResult = await waitForResult(jobId, token, file.name)
     if (token !== pollToken) return
-    renderResultShell(currentResult)
+    renderResultsPage(jobId, currentResult)
     document.dispatchEvent(new CustomEvent('framelens:result', { detail: { jobId, analysis: currentResult } }))
     showOnly(results)
   } catch (error) {
@@ -96,11 +96,6 @@ async function startAnalysis(file) {
   }
 }
 
-function renderResultShell(analysis) {
-  $('result-title').textContent = analysis.source_name || 'FrameLens analysis'
-  $('result-meta').textContent = `${formatDuration(analysis.metadata?.duration_seconds)} · ${formatResolution(analysis.metadata)} · ${analysis.summary?.shot_count ?? analysis.shots?.length ?? 0} shots`
-  $('shot-count-badge').textContent = `${analysis.summary?.shot_count ?? analysis.shots?.length ?? 0} SHOTS`
-}
 
 function consumeFileList(files) {
   const file = files?.[0]
