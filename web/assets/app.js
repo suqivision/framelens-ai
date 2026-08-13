@@ -1,6 +1,7 @@
 import { createAnalysis, getAnalysisResult, getAnalysisStatus } from './lib/api.js'
 import { processingModel, validateVideoFile } from './lib/state.js'
 import { renderResultsPage } from './lib/view.js'
+import { downloadDnaCard } from './lib/dna-card.js'
 
 const $ = (id) => document.getElementById(id)
 const landing = $('landing')
@@ -129,6 +130,22 @@ for (const eventName of ['dragleave', 'drop']) {
 uploadZone.addEventListener('drop', (event) => consumeFileList(event.dataTransfer?.files))
 $('new-analysis').addEventListener('click', resetApp)
 $('error-reset').addEventListener('click', resetApp)
+$('png-export').addEventListener('click', async () => {
+  if (!activeJobId || !currentResult) return
+  const button = $('png-export')
+  const original = button.textContent
+  button.disabled = true
+  button.textContent = 'Rendering…'
+  try {
+    await downloadDnaCard($('dna-canvas'), activeJobId, currentResult)
+    button.textContent = 'Saved'
+  } catch (error) {
+    button.textContent = 'Export failed'
+    button.title = error instanceof Error ? error.message : String(error)
+  } finally {
+    setTimeout(() => { button.disabled = false; button.textContent = original }, 1400)
+  }
+})
 
 document.addEventListener('framelens:reset', resetApp)
 window.FrameLens = { get activeJobId() { return activeJobId }, get currentResult() { return currentResult } }
