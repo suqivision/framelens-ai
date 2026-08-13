@@ -1,1 +1,11 @@
 .worktrees/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+frontend/node_modules/
+frontend/dist/
+.analysis/
+analysis-output/
