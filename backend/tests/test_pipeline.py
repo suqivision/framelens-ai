@@ -30,3 +30,15 @@ def test_pipeline_keeps_result_when_motion_analysis_fails(two_scene_video: Path,
     for shot in analysis.shots:
         assert shot.motion is None
         assert any("motion analysis failure" in warning.lower() for warning in shot.warnings)
+
+
+def test_pipeline_uses_explicit_workspace(two_scene_video: Path, tmp_path: Path):
+    pipeline = AnalysisPipeline(tmp_path / "work")
+    workspace = tmp_path / "explicit-analysis"
+
+    analysis = pipeline.analyze(two_scene_video, workspace=workspace)
+
+    assert analysis.shots
+    assert workspace.is_dir()
+    assert any((workspace / shot.keyframes.hero).exists() for shot in analysis.shots if shot.keyframes.hero)
+    assert not list((tmp_path / "work").glob("*")) if (tmp_path / "work").exists() else True

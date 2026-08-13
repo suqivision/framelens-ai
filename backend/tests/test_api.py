@@ -2,7 +2,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app.api.analysis import get_job_store, get_pipeline, get_upload_root
+from app.api.analysis import get_analysis_root, get_job_store, get_pipeline, get_upload_root
 from app.jobs.store import JobStore
 from app.main import create_app
 from app.models.analysis import VideoAnalysis, VideoMetadata, VideoSummary
@@ -11,9 +11,14 @@ from app.models.analysis import VideoAnalysis, VideoMetadata, VideoSummary
 class FakePipeline:
     def __init__(self):
         self.seen_paths: list[Path] = []
+        self.seen_workspaces: list[Path | None] = []
 
-    def analyze(self, video_path: Path) -> VideoAnalysis:
+    def analyze(self, video_path: Path, workspace: Path | None = None) -> VideoAnalysis:
         self.seen_paths.append(Path(video_path))
+        self.seen_workspaces.append(workspace)
+        if workspace is not None:
+            (workspace / "shots" / "000").mkdir(parents=True, exist_ok=True)
+            (workspace / "shots" / "000" / "hero.jpg").write_bytes(b"hero")
         return VideoAnalysis(
             source_name=Path(video_path).name,
             metadata=VideoMetadata(
@@ -43,6 +48,7 @@ def _client(tmp_path: Path):
     app.dependency_overrides[get_job_store] = lambda: store
     app.dependency_overrides[get_pipeline] = lambda: pipeline
     app.dependency_overrides[get_upload_root] = lambda: tmp_path / "uploads"
+    app.dependency_overrides[get_analysis_root] = lambda: tmp_path / "analysis"
     return TestClient(app), store, pipeline
 
 
@@ -87,3 +93,31 @@ def test_unknown_job_returns_404(tmp_path: Path):
     client, _, _ = _client(tmp_path)
     assert client.get("/api/analysis/does-not-exist").status_code == 404
     assert client.get("/api/analysis/does-not-exist/result").status_code == 404
+
+
+def test_completed_job_serves_artifact_from_analysis_workspace(tmp_path: Path):
+    client, _, pipeline = _client(tmp_path)
+    response = client.post(
+        "/api/analysis",
+        files={"file": ("clip.mp4", b"fake-video", "video/mp4")},
+    )
+    job_id = response.json()["job_id"]
+
+    artifact = client.get(f"/api/analysis/{job_id}/artifacts/shots/000/hero.jpg")
+
+    assert artifact.status_code == 200
+    assert artifact.content == b"hero"
+    assert pipeline.seen_workspaces and pipeline.seen_workspaces[0] is not None
+
+
+def test_artifact_endpoint_rejects_path_traversal(tmp_path: Path):
+    client, _, _ = _client(tmp_path)
+    response = client.post(
+        "/api/analysis",
+        files={"file": ("clip.mp4", b"fake-video", "video/mp4")},
+    )
+    job_id = response.json()["job_id"]
+
+    response = client.get(f"/api/analysis/{job_id}/artifacts/%2E%2E/%2E%2E/etc/passwd")
+
+    assert response.status_code in {400, 404}

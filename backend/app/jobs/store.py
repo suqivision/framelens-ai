@@ -51,6 +51,9 @@ class JobStore:
             record = self._jobs.get(job_id)
             return replace(record) if record is not None else None
 
+    def set_workspace(self, job_id: str, workspace: Path) -> None:
+        self._mutate(job_id, workspace=Path(workspace))
+
     def set_running(self, job_id: str, stage: str = "analyzing") -> None:
         self._mutate(job_id, status="running", stage=stage, error=None)
 

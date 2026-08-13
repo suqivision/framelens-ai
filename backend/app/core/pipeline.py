@@ -20,12 +20,18 @@ class AnalysisPipeline:
     def __init__(self, work_root: Path):
         self.work_root = Path(work_root)
 
-    def _create_workspace(self, video_path: Path) -> Path:
+    def _create_workspace(self, video_path: Path, workspace: Path | None = None) -> Path:
+        if workspace is not None:
+            explicit = Path(workspace)
+            explicit.parent.mkdir(parents=True, exist_ok=True)
+            explicit.mkdir(parents=False, exist_ok=False)
+            return explicit
+
         self.work_root.mkdir(parents=True, exist_ok=True)
         safe_stem = Path(safe_filename(video_path.name)).stem or "video"
-        workspace = self.work_root / f"{safe_stem}-{uuid4().hex[:8]}"
-        workspace.mkdir(parents=False, exist_ok=False)
-        return workspace
+        generated = self.work_root / f"{safe_stem}-{uuid4().hex[:8]}"
+        generated.mkdir(parents=False, exist_ok=False)
+        return generated
 
     @staticmethod
     def _read_frames_at(video_path: Path, timestamps: list[float]) -> list[tuple[float, np.ndarray]]:
@@ -86,12 +92,12 @@ class AnalysisPipeline:
 
         return KeyframeSet(**relative), hero_frame, warnings
 
-    def analyze(self, video_path: Path) -> VideoAnalysis:
+    def analyze(self, video_path: Path, workspace: Path | None = None) -> VideoAnalysis:
         video_path = Path(video_path)
         if not video_path.exists():
             raise FileNotFoundError(video_path)
 
-        workspace = self._create_workspace(video_path)
+        workspace = self._create_workspace(video_path, workspace)
         metadata = probe_video(video_path)
         boundaries = detect_scenes(video_path)
         if not boundaries:

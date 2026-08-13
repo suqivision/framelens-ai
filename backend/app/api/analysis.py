@@ -4,6 +4,7 @@ import tempfile
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from app.core.ffmpeg import safe_filename
@@ -35,10 +36,20 @@ def get_upload_root() -> Path:
     return Path(tempfile.gettempdir()) / "framelens-uploads"
 
 
-def _run_job(job_id: str, video_path: Path, pipeline: AnalysisPipeline, store: JobStore) -> None:
+def get_analysis_root() -> Path:
+    return Path(tempfile.gettempdir()) / "framelens-analysis"
+
+
+def _run_job(
+    job_id: str,
+    video_path: Path,
+    workspace: Path,
+    pipeline: AnalysisPipeline,
+    store: JobStore,
+) -> None:
     store.set_running(job_id, "analyzing")
     try:
-        result = pipeline.analyze(video_path)
+        result = pipeline.analyze(video_path, workspace=workspace)
     except Exception as exc:
         store.set_failed(job_id, str(exc))
         return
@@ -52,12 +63,15 @@ async def create_analysis(
     store: JobStore = Depends(get_job_store),
     pipeline: AnalysisPipeline = Depends(get_pipeline),
     upload_root: Path = Depends(get_upload_root),
+    analysis_root: Path = Depends(get_analysis_root),
 ) -> CreateJobResponse:
     filename = safe_filename(file.filename or "video")
     record = store.create()
-    workspace = upload_root / record.job_id
-    workspace.mkdir(parents=True, exist_ok=False)
-    destination = workspace / filename
+    upload_workspace = upload_root / record.job_id
+    upload_workspace.mkdir(parents=True, exist_ok=False)
+    destination = upload_workspace / filename
+    analysis_workspace = analysis_root / record.job_id
+    store.set_workspace(record.job_id, analysis_workspace)
 
     total = 0
     try:
@@ -76,14 +90,16 @@ async def create_analysis(
     except Exception:
         destination.unlink(missing_ok=True)
         try:
-            workspace.rmdir()
+            upload_workspace.rmdir()
         except OSError:
             pass
         raise
     finally:
         await file.close()
 
-    background_tasks.add_task(_run_job, record.job_id, destination, pipeline, store)
+    background_tasks.add_task(
+        _run_job, record.job_id, destination, analysis_workspace, pipeline, store
+    )
     return CreateJobResponse(job_id=record.job_id)
 
 
@@ -111,3 +127,22 @@ def get_analysis_result(job_id: str, store: JobStore = Depends(get_job_store)) -
 
 
 router = _router
+
+
+@_router.get("/{job_id}/artifacts/{artifact_path:path}")
+def get_analysis_artifact(
+    job_id: str, artifact_path: str, store: JobStore = Depends(get_job_store)
+) -> FileResponse:
+    record = store.get(job_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Analysis job not found")
+    if record.workspace is None:
+        raise HTTPException(status_code=404, detail="Analysis artifacts are unavailable")
+
+    root = record.workspace.resolve()
+    candidate = (root / artifact_path).resolve()
+    if candidate == root or root not in candidate.parents:
+        raise HTTPException(status_code=400, detail="Invalid artifact path")
+    if not candidate.is_file():
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    return FileResponse(candidate)
