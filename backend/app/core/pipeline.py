@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+from pathlib import Path
+from uuid import uuid4
+
+import cv2
+import numpy as np
+
+from app.core.ffmpeg import extract_frame, probe_video, safe_filename
+from app.core.image_metrics import analyze_image
+from app.core.keyframes import candidate_timestamps, hero_sample_timestamps, select_hero_timestamp
+from app.core.motion import analyze_motion
+from app.core.scenes import ShotBoundary, detect_scenes
+from app.core.summary import summarize_video
+from app.exporters.prompts import build_prompt_fields
+from app.models.analysis import ImageMetrics, KeyframeSet, ShotAnalysis, ShotTiming, VideoAnalysis
+
+
+class AnalysisPipeline:
+    def __init__(self, work_root: Path):
+        self.work_root = Path(work_root)
+
+    def _create_workspace(self, video_path: Path) -> Path:
+        self.work_root.mkdir(parents=True, exist_ok=True)
+        safe_stem = Path(safe_filename(video_path.name)).stem or "video"
+        workspace = self.work_root / f"{safe_stem}-{uuid4().hex[:8]}"
+        workspace.mkdir(parents=False, exist_ok=False)
+        return workspace
+
+    @staticmethod
+    def _read_frames_at(video_path: Path, timestamps: list[float]) -> list[tuple[float, np.ndarray]]:
+        if not timestamps:
+            return []
+        cap = cv2.VideoCapture(str(video_path))
+        if not cap.isOpened():
+            return []
+        output: list[tuple[float, np.ndarray]] = []
+        try:
+            for timestamp in timestamps:
+                cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, timestamp) * 1000.0)
+                ok, frame = cap.read()
+                if ok and frame is not None and frame.size:
+                    output.append((float(timestamp), frame))
+        finally:
+            cap.release()
+        return output
+
+    @staticmethod
+    def _motion_timestamps(boundary: ShotBoundary, count: int = 12) -> list[float]:
+        duration = boundary.duration_seconds
+        if duration <= 0:
+            return []
+        inset = min(0.04, duration * 0.03)
+        start = boundary.start_seconds + inset
+        end = boundary.end_seconds - inset
+        if end <= start:
+            return [boundary.start_seconds + duration / 2.0]
+        sample_count = max(2, min(count, int(max(2.0, duration * 6.0))))
+        return np.linspace(start, end, sample_count).tolist()
+
+    def _extract_keyframes(
+        self,
+        video_path: Path,
+        workspace: Path,
+        boundary: ShotBoundary,
+    ) -> tuple[KeyframeSet, np.ndarray | None, list[str]]:
+        warnings: list[str] = []
+        shot_dir = workspace / "shots" / f"{boundary.index:03d}"
+        shot_dir.mkdir(parents=True, exist_ok=True)
+        candidates = candidate_timestamps(boundary)
+        relative: dict[str, str] = {}
+
+        for name in ("start", "middle", "end"):
+            output = shot_dir / f"{name}.jpg"
+            extract_frame(video_path, candidates[name], output)
+            relative[name] = output.relative_to(workspace).as_posix()
+
+        hero_samples = self._read_frames_at(video_path, hero_sample_timestamps(boundary))
+        hero_timestamp = select_hero_timestamp(boundary, hero_samples)
+        hero_path = shot_dir / "hero.jpg"
+        extract_frame(video_path, hero_timestamp, hero_path)
+        relative["hero"] = hero_path.relative_to(workspace).as_posix()
+        hero_frame = cv2.imread(str(hero_path), cv2.IMREAD_COLOR)
+        if hero_frame is None:
+            warnings.append("Hero frame could not be decoded for image metrics")
+
+        return KeyframeSet(**relative), hero_frame, warnings
+
+    def analyze(self, video_path: Path) -> VideoAnalysis:
+        video_path = Path(video_path)
+        if not video_path.exists():
+            raise FileNotFoundError(video_path)
+
+        workspace = self._create_workspace(video_path)
+        metadata = probe_video(video_path)
+        boundaries = detect_scenes(video_path)
+        if not boundaries:
+            raise RuntimeError("No decodable video frames found")
+
+        shots: list[ShotAnalysis] = []
+        analysis_warnings: list[str] = []
+
+        for boundary in boundaries:
+            timing = ShotTiming(
+                start_seconds=boundary.start_seconds,
+                end_seconds=boundary.end_seconds,
+                start_frame=boundary.start_frame,
+                end_frame=boundary.end_frame,
+            )
+            shot = ShotAnalysis(index=boundary.index, timing=timing)
+
+            try:
+                keyframes, hero_frame, keyframe_warnings = self._extract_keyframes(
+                    video_path, workspace, boundary
+                )
+                shot.keyframes = keyframes
+                shot.warnings.extend(keyframe_warnings)
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Frame extraction failure for shot {boundary.index + 1}: {exc}"
+                ) from exc
+
+            if hero_frame is not None:
+                try:
+                    shot.image_metrics = analyze_image(hero_frame)
+                except Exception as exc:
+                    shot.image_metrics = ImageMetrics()
+                    shot.warnings.append(f"Image metrics failure: {exc}")
+
+            try:
+                motion_samples = self._read_frames_at(
+                    video_path, self._motion_timestamps(boundary)
+                )
+                shot.motion = analyze_motion([frame for _, frame in motion_samples])
+            except Exception as exc:
+                shot.motion = None
+                shot.warnings.append(f"Motion analysis failure: {exc}")
+
+            shot.prompt_fields = build_prompt_fields(shot)
+            shots.append(shot)
+
+        summary = summarize_video(shots)
+        return VideoAnalysis(
+            source_name=video_path.name,
+            metadata=metadata,
+            shots=shots,
+            summary=summary,
+            warnings=analysis_warnings,
+        )
