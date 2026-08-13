@@ -16,6 +16,7 @@ export function buildOverviewMetrics(analysis = {}) {
     { label: 'Avg cut', value: formatDuration(summary.average_shot_duration) },
     { label: 'Median cut', value: formatDuration(summary.median_shot_duration) },
     { label: 'Motion', value: formatNumber(summary.average_motion_intensity, 1), hint: 'avg intensity' },
+    { label: 'Motion coverage', value: `${motionCoverage(analysis.shots || [])}%`, hint: 'confident labels' },
     { label: 'Frame rate', value: metadata.fps == null ? '—' : `${formatNumber(metadata.fps, metadata.fps % 1 ? 2 : 0)} fps` },
   ]
 }
@@ -43,4 +44,26 @@ export function representativeShots(shots = [], limit = 6) {
     indices.add(Math.round((i * (ordered.length - 1)) / (count - 1)))
   }
   return [...indices].sort((a, b) => a - b).map((index) => ordered[index])
+}
+
+export function motionCoverage(shots = [], minConfidence = 0.5) {
+  if (!shots.length) return 0
+  const confident = shots.filter((shot) => {
+    const motion = shot?.motion
+    return motion && motion.label !== 'mixed/uncertain' && Number(motion.confidence) >= minConfidence
+  }).length
+  return Math.round((confident / shots.length) * 100)
+}
+
+export function filterShots(shots = [], mode = 'all') {
+  const ordered = sortedShots(shots)
+  if (mode === 'moving') {
+    return ordered.filter((shot) => shot?.motion && !['static', 'mixed/uncertain'].includes(shot.motion.label))
+  }
+  if (mode === 'static') return ordered.filter((shot) => shot?.motion?.label === 'static')
+  if (mode === 'uncertain') {
+    return ordered.filter((shot) => !shot?.motion || shot.motion.label === 'mixed/uncertain')
+  }
+  if (mode === 'notes') return ordered.filter((shot) => (shot?.warnings || []).length > 0)
+  return ordered
 }

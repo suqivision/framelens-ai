@@ -19,6 +19,7 @@ test('buildDnaCardModel keeps the share card compact and honest', () => {
       index,
       keyframes: { hero: `shots/${index}/hero.jpg` },
       timing: { start_seconds: index * 4 },
+      motion: index < 7 ? { label: index === 6 ? 'mixed/uncertain' : 'pan-right', confidence: 0.8 } : null,
     })),
   }
 
@@ -29,4 +30,5 @@ test('buildDnaCardModel keeps the share card compact and honest', () => {
   assert.equal(model.palette.length, 5)
   assert.deepEqual(model.motion.slice(0, 2), [['pan-right', 5], ['mixed/uncertain', 3]])
   assert.equal(model.shotCount, 10)
+  assert.equal(model.motionCoverage, 60)
 })

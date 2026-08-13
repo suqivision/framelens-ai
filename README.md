@@ -96,12 +96,14 @@ Use the returned `job_id` to read status and, when complete, retrieve the canoni
 The v0.1 UI deliberately uses browser-native HTML, CSS, ES modules, and Canvas rather than a second frontend dependency stack. That keeps installation to Python + FFmpeg while still providing a dense creator workspace:
 
 - real backend progress instead of decorative fake loading
-- Video DNA headline metrics, rhythm, motion distribution, and dominant palette
+- Video DNA headline metrics, rhythm, motion distribution, dominant palette, and **motion coverage** so users can see how much of the timeline received a confident classification
 - chronological shot cards with hero keyframes and timecodes
+- filters for moving, static, uncertain, and warning-bearing shots on long references
 - per-shot Motion DNA, image measurements, warnings, and confidence
 - universal prompt reconstruction that omits unknown fields
-- JSON and Markdown downloads
+- JSON, Markdown, and compact **Shot Blueprint** downloads
 - shareable Visual DNA PNG generated locally in the browser
+- explicit cleanup: starting a new analysis removes the previous job's temporary upload and generated artifacts
 
 ## Example Shot DNA
 
@@ -180,6 +182,9 @@ PySceneDetect is the preferred scene detector when installed. A lightweight Open
 - [x] Zero-build local creator UI
 - [x] Real analysis progress in the UI
 - [x] Visual DNA share card PNG
+- [x] Motion-confidence coverage and long-video shot filters
+- [x] Shot Blueprint sequence export
+- [x] Explicit temporary-job cleanup
 - [x] Safe keyframe artifact serving
 - [ ] Editable shot boundaries
 - [ ] Optional semantic analyzer providers

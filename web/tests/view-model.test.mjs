@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 
 import {
   buildOverviewMetrics,
+  filterShots,
+  motionCoverage,
   motionEntries,
   representativeShots,
   rhythmBars,
@@ -33,9 +35,10 @@ const analysis = {
 
 test('overview metrics expose useful creator-level summary', () => {
   const metrics = buildOverviewMetrics(analysis)
-  assert.deepEqual(metrics.map((metric) => metric.label), ['Shots', 'Avg cut', 'Median cut', 'Motion', 'Frame rate'])
+  assert.deepEqual(metrics.map((metric) => metric.label), ['Shots', 'Avg cut', 'Median cut', 'Motion', 'Motion coverage', 'Frame rate'])
   assert.equal(metrics[0].value, '4')
   assert.equal(metrics[3].value, '7.5')
+  assert.equal(metrics[4].value, '75%')
 })
 
 test('shots are sorted chronologically and null motion is honest', () => {
@@ -57,4 +60,21 @@ test('representativeShots chooses at most six spread across timeline', () => {
   assert.equal(selected.length, 6)
   assert.equal(selected[0].index, 0)
   assert.equal(selected.at(-1).index, 11)
+})
+
+
+test('motion coverage reports the confident share of the timeline', () => {
+  assert.equal(motionCoverage(analysis.shots), 75)
+  assert.equal(motionCoverage([]), 0)
+})
+
+test('shot filters keep long analyses navigable', () => {
+  const shots = [
+    ...analysis.shots,
+    { index: 4, timing: { start_seconds: 13 }, motion: { label: 'mixed/uncertain', confidence: 0.1 }, warnings: ['low texture'] },
+  ]
+  assert.deepEqual(filterShots(shots, 'moving').map((shot) => shot.index), [1, 3])
+  assert.deepEqual(filterShots(shots, 'static').map((shot) => shot.index), [0])
+  assert.deepEqual(filterShots(shots, 'uncertain').map((shot) => shot.index), [2, 4])
+  assert.deepEqual(filterShots(shots, 'notes').map((shot) => shot.index), [4])
 })

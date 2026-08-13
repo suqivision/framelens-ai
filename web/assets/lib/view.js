@@ -1,7 +1,7 @@
-import { artifactUrl, jsonExportUrl, markdownExportUrl } from './api.js'
+import { artifactUrl, blueprintExportUrl, jsonExportUrl, markdownExportUrl } from './api.js'
 import { formatDuration, formatNumber, formatResolution, formatTimecode } from './format.js'
 import { renderUniversalPrompt } from './prompt.js'
-import { buildOverviewMetrics, motionEntries, representativeShots, rhythmBars, shotMotionLabel, sortedShots } from './view-model.js'
+import { buildOverviewMetrics, filterShots, motionCoverage, motionEntries, representativeShots, rhythmBars, shotMotionLabel, sortedShots } from './view-model.js'
 
 const $ = (id) => document.getElementById(id)
 
@@ -187,6 +187,7 @@ function renderDnaPreview(jobId, analysis) {
   footer.append(
     element('span', '', `AVG CUT ${formatDuration(analysis.summary?.average_shot_duration)}`),
     element('span', '', `MOTION ${formatNumber(analysis.summary?.average_motion_intensity, 1)}`),
+    element('span', '', `COVERAGE ${motionCoverage(analysis.shots || [])}%`),
     element('span', '', formatResolution(analysis.metadata)),
   )
   card.append(footer)
@@ -196,20 +197,55 @@ function renderDnaPreview(jobId, analysis) {
 export function renderResultsPage(jobId, analysis) {
   $('result-title').textContent = analysis.source_name || 'FrameLens analysis'
   $('result-meta').textContent = `${formatDuration(analysis.metadata?.duration_seconds)} · ${formatResolution(analysis.metadata)} · ${analysis.summary?.shot_count ?? analysis.shots?.length ?? 0} shots`
-  $('shot-count-badge').textContent = `${analysis.summary?.shot_count ?? analysis.shots?.length ?? 0} SHOTS`
   $('json-export').href = jsonExportUrl(jobId)
   $('markdown-export').href = markdownExportUrl(jobId)
+  $('blueprint-export').href = blueprintExportUrl(jobId)
 
   renderOverview(analysis)
   renderDnaPreview(jobId, analysis)
 
   const shots = sortedShots(analysis.shots)
+  const filterRoot = $('shot-filters')
+  const filters = [
+    ['all', 'All'],
+    ['moving', 'Moving'],
+    ['static', 'Static'],
+    ['uncertain', 'Uncertain'],
+    ['notes', 'Notes'],
+  ]
+  let filterMode = 'all'
   let selectedIndex = shots[0]?.index ?? null
+
   const draw = () => {
-    $('shot-list').replaceChildren(...shots.map((shot) => renderShotCard(jobId, shot, shot.index === selectedIndex, (index) => {
-      selectedIndex = index
-      draw()
-    })))
+    const visibleShots = filterShots(shots, filterMode)
+    if (!visibleShots.some((shot) => shot.index === selectedIndex)) {
+      selectedIndex = visibleShots[0]?.index ?? null
+    }
+
+    filterRoot.replaceChildren(...filters.map(([mode, label]) => {
+      const button = element('button', `filter-chip${mode === filterMode ? ' active' : ''}`, label)
+      button.type = 'button'
+      button.setAttribute('aria-pressed', mode === filterMode ? 'true' : 'false')
+      button.addEventListener('click', () => {
+        filterMode = mode
+        draw()
+      })
+      return button
+    }))
+
+    $('shot-count-badge').textContent = visibleShots.length === shots.length
+      ? `${shots.length} SHOTS`
+      : `${visibleShots.length} / ${shots.length} SHOTS`
+
+    const list = $('shot-list')
+    if (!visibleShots.length) {
+      list.replaceChildren(element('div', 'empty-filter', 'No shots match this filter.'))
+    } else {
+      list.replaceChildren(...visibleShots.map((shot) => renderShotCard(jobId, shot, shot.index === selectedIndex, (index) => {
+        selectedIndex = index
+        draw()
+      })))
+    }
     renderInspector(jobId, shots.find((shot) => shot.index === selectedIndex))
   }
   draw()

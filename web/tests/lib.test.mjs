@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { artifactUrl, createAnalysis, getAnalysisStatus } from '../assets/lib/api.js'
+import { artifactUrl, blueprintExportUrl, createAnalysis, deleteAnalysis, getAnalysisStatus } from '../assets/lib/api.js'
 import { formatDuration, formatNumber, formatTimecode } from '../assets/lib/format.js'
 import { renderUniversalPrompt } from '../assets/lib/prompt.js'
 
@@ -64,6 +64,24 @@ test('API error detail becomes a useful Error message', async () => {
   })
   try {
     await assert.rejects(() => getAnalysisStatus('missing'), /Analysis job not found/)
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+
+test('blueprint export URL and cleanup request use the job id safely', async () => {
+  assert.equal(blueprintExportUrl('job 1'), '/api/analysis/job%201/export/blueprint')
+  const original = globalThis.fetch
+  let captured
+  globalThis.fetch = async (url, init) => {
+    captured = { url, init }
+    return new Response(null, { status: 204 })
+  }
+  try {
+    await deleteAnalysis('job 1')
+    assert.equal(captured.url, '/api/analysis/job%201')
+    assert.equal(captured.init.method, 'DELETE')
   } finally {
     globalThis.fetch = original
   }

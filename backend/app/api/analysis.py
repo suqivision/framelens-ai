@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from pydantic import BaseModel
 from app.core.ffmpeg import safe_filename
 from app.core.pipeline import AnalysisPipeline
 from app.jobs.store import JobStatus, JobStore
+from app.exporters.blueprint_export import render_blueprint
 from app.exporters.markdown_export import render_markdown
 from app.exporters.prompts import render_universal_prompt
 from app.models.analysis import VideoAnalysis
@@ -50,6 +52,16 @@ def get_upload_root() -> Path:
 
 def get_analysis_root() -> Path:
     return Path(tempfile.gettempdir()) / "framelens-analysis"
+
+
+
+def _remove_job_directory(root: Path, candidate: Path) -> None:
+    root = root.resolve()
+    candidate = candidate.resolve()
+    if candidate == root or root not in candidate.parents:
+        raise RuntimeError("Refusing to remove directory outside analysis roots")
+    if candidate.exists():
+        shutil.rmtree(candidate)
 
 
 def _run_job(
@@ -184,6 +196,19 @@ def export_analysis_markdown(
     )
 
 
+@_router.get("/{job_id}/export/blueprint")
+def export_analysis_blueprint(
+    job_id: str, store: JobStore = Depends(get_job_store)
+) -> PlainTextResponse:
+    analysis = _completed_result(job_id, store)
+    filename = f"{Path(safe_filename(analysis.source_name)).stem or 'analysis'}-shot-blueprint.txt"
+    return PlainTextResponse(
+        content=render_blueprint(analysis),
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @_router.get("/{job_id}/shots/{shot_index}/prompt")
 def get_shot_prompt(
     job_id: str, shot_index: int, store: JobStore = Depends(get_job_store)
@@ -193,3 +218,23 @@ def get_shot_prompt(
     if shot is None:
         raise HTTPException(status_code=404, detail="Shot not found")
     return PlainTextResponse(render_universal_prompt(shot.prompt_fields))
+
+
+@_router.delete("/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_analysis(
+    job_id: str,
+    store: JobStore = Depends(get_job_store),
+    upload_root: Path = Depends(get_upload_root),
+    analysis_root: Path = Depends(get_analysis_root),
+) -> Response:
+    record = store.get(job_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Analysis job not found")
+    if record.status in {"queued", "running"}:
+        raise HTTPException(status_code=409, detail="Running analysis cannot be deleted")
+
+    _remove_job_directory(upload_root, upload_root / job_id)
+    analysis_workspace = record.workspace or (analysis_root / job_id)
+    _remove_job_directory(analysis_root, analysis_workspace)
+    store.delete(job_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

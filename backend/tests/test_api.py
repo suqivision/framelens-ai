@@ -197,6 +197,8 @@ def test_root_serves_creator_web_app():
     assert response.status_code == 200
     assert "FrameLens AI" in response.text
     assert 'id="upload-zone"' in response.text
+    assert 'id="blueprint-export"' in response.text
+    assert 'id="shot-filters"' in response.text
 
 
 def test_assets_are_served_without_shadowing_api():
@@ -208,3 +210,39 @@ def test_assets_are_served_without_shadowing_api():
     assert css.status_code == 200
     assert "--bg" in css.text
     assert health.status_code == 200
+
+
+def test_blueprint_export_returns_creator_sequence(tmp_path: Path):
+    client, _, _ = _client(tmp_path)
+    response = client.post(
+        "/api/analysis",
+        files={"file": ("clip.mp4", b"fake-video", "video/mp4")},
+    )
+    job_id = response.json()["job_id"]
+
+    blueprint = client.get(f"/api/analysis/{job_id}/export/blueprint")
+
+    assert blueprint.status_code == 200
+    assert "# FrameLens Shot Blueprint: clip.mp4" in blueprint.text
+    assert "SHOT 01" in blueprint.text
+    assert "attachment" in blueprint.headers["content-disposition"]
+
+
+def test_delete_completed_job_removes_temp_files_and_record(tmp_path: Path):
+    client, _, _ = _client(tmp_path)
+    response = client.post(
+        "/api/analysis",
+        files={"file": ("clip.mp4", b"fake-video", "video/mp4")},
+    )
+    job_id = response.json()["job_id"]
+    upload_dir = tmp_path / "uploads" / job_id
+    analysis_dir = tmp_path / "analysis" / job_id
+    assert upload_dir.exists()
+    assert analysis_dir.exists()
+
+    deleted = client.delete(f"/api/analysis/{job_id}")
+
+    assert deleted.status_code == 204
+    assert not upload_dir.exists()
+    assert not analysis_dir.exists()
+    assert client.get(f"/api/analysis/{job_id}").status_code == 404

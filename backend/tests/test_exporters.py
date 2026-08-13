@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from app.exporters.json_export import export_json
+from app.exporters.blueprint_export import render_blueprint
 from app.exporters.markdown_export import export_markdown, render_markdown
 from app.models.analysis import (
     ImageMetrics,
@@ -67,3 +68,14 @@ def test_markdown_orders_shots_and_includes_motion(tmp_path: Path):
     assert "pan-right" in text
     output = export_markdown(analysis, tmp_path / "analysis.md")
     assert output.read_text() == text
+
+
+def test_blueprint_is_concise_creator_sequence():
+    text = render_blueprint(_analysis())
+    assert text.startswith("# FrameLens Shot Blueprint: demo.mp4")
+    assert "2 shots" in text
+    assert "SHOT 01" in text
+    assert "SHOT 02" in text
+    assert "00:00.000 → 00:01.000" in text
+    assert "motion: pan-right · confidence 80%" in text
+    assert "prompt: camera movement: pan-right, timing: 2.0-second shot" in text

@@ -50,3 +50,13 @@ export function markdownExportUrl(jobId) {
 export function promptUrl(jobId, shotIndex) {
   return `/api/analysis/${encodeURIComponent(jobId)}/shots/${encodeURIComponent(String(shotIndex))}/prompt`
 }
+
+
+export function blueprintExportUrl(jobId) {
+  return `/api/analysis/${encodeURIComponent(jobId)}/export/blueprint`
+}
+
+export async function deleteAnalysis(jobId) {
+  const response = await fetch(`/api/analysis/${encodeURIComponent(jobId)}`, { method: 'DELETE' })
+  if (!response.ok) throw new Error(await parseError(response))
+}

@@ -1,4 +1,4 @@
-import { createAnalysis, getAnalysisResult, getAnalysisStatus } from './lib/api.js'
+import { createAnalysis, deleteAnalysis, getAnalysisResult, getAnalysisStatus } from './lib/api.js'
 import { processingModel, validateVideoFile } from './lib/state.js'
 import { renderResultsPage } from './lib/view.js'
 import { downloadDnaCard } from './lib/dna-card.js'
@@ -53,11 +53,13 @@ function showError(error) {
 
 function resetApp() {
   pollToken += 1
+  const jobToDelete = activeJobId
   activeJobId = null
   currentResult = null
   fileInput.value = ''
   uploadZone.classList.remove('dragging')
   showOnly(landing)
+  if (jobToDelete) deleteAnalysis(jobToDelete).catch(() => {})
 }
 
 async function waitForResult(jobId, token, fileName) {

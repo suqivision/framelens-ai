@@ -1,6 +1,6 @@
 import { artifactUrl } from './api.js'
 import { formatDuration, formatNumber, formatResolution } from './format.js'
-import { motionEntries, representativeShots, rhythmBars } from './view-model.js'
+import { motionCoverage, motionEntries, representativeShots, rhythmBars } from './view-model.js'
 
 export function buildDnaCardModel(analysis = {}) {
   const summary = analysis.summary || {}
@@ -11,6 +11,7 @@ export function buildDnaCardModel(analysis = {}) {
     resolution: formatResolution(analysis.metadata),
     averageCut: summary.average_shot_duration,
     motionIntensity: summary.average_motion_intensity,
+    motionCoverage: motionCoverage(analysis.shots || []),
     shots: representativeShots(analysis.shots || [], 6),
     palette: (summary.dominant_palette || []).slice(0, 5),
     motion: motionEntries(summary).slice(0, 4),
@@ -73,7 +74,7 @@ export async function renderDnaCardCanvas(canvas, jobId, analysis) {
 
   ctx.fillStyle = '#8f9baa'
   ctx.font = '600 20px ui-monospace, SFMono-Regular, Menlo, monospace'
-  const headline = `${model.shotCount} SHOTS   ·   ${formatDuration(model.duration)}   ·   ${model.resolution}   ·   AVG CUT ${formatDuration(model.averageCut)}   ·   MOTION ${formatNumber(model.motionIntensity, 1)}`
+  const headline = `${model.shotCount} SHOTS   ·   ${formatDuration(model.duration)}   ·   ${model.resolution}   ·   AVG CUT ${formatDuration(model.averageCut)}   ·   MOTION ${formatNumber(model.motionIntensity, 1)}   ·   COVERAGE ${model.motionCoverage}%`
   ctx.fillText(headline, 72, 172)
 
   const frameGap = 12

@@ -71,6 +71,11 @@ class JobStore:
     def set_failed(self, job_id: str, error: str) -> None:
         self._mutate(job_id, status="failed", stage="failed", error=error)
 
+    def delete(self, job_id: str) -> JobRecord | None:
+        with self._lock:
+            record = self._jobs.pop(job_id, None)
+            return replace(record) if record is not None else None
+
     def _mutate(self, job_id: str, **changes) -> None:
         with self._lock:
             record = self._jobs.get(job_id)
