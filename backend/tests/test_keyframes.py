@@ -34,3 +34,11 @@ def test_candidate_end_timestamp_targets_last_decodable_frame_not_exclusive_boun
 
     assert ts["end"] <= 17 / 12
     assert ts["end"] > ts["middle"]
+
+
+def test_single_frame_shot_samples_only_the_decodable_frame_start():
+    b = boundary_from_values(0, 0.0, 1 / 30, 0, 1)
+
+    ts = candidate_timestamps(b)
+
+    assert ts == {"start": 0.0, "middle": 0.0, "end": 0.0}

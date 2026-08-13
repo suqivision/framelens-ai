@@ -26,3 +26,20 @@ def test_build_prompt_fields_uses_measured_and_semantic_data():
     assert fields.lighting == "soft side light"
     assert fields.timing == "3.2-second shot"
     assert fields.palette == "#112233, #445566"
+
+
+def test_build_prompt_fields_omits_low_confidence_camera_motion():
+    shot = ShotAnalysis(
+        index=0,
+        timing=ShotTiming(start_seconds=0, end_seconds=2, start_frame=0, end_frame=48),
+        motion=MotionAnalysis(
+            label="pan-right",
+            confidence=0.4,
+            global_intensity=12,
+            residual_intensity=2,
+        ),
+    )
+
+    fields = build_prompt_fields(shot)
+
+    assert fields.camera_motion is None

@@ -23,7 +23,7 @@ export function buildOverviewMetrics(analysis = {}) {
 
 export function motionEntries(summary = {}) {
   return Object.entries(summary.camera_motion_distribution || {})
-    .filter(([, count]) => Number(count) > 0)
+    .filter(([label, count]) => label !== 'mixed/uncertain' && Number(count) > 0)
     .sort((a, b) => Number(b[1]) - Number(a[1]) || String(a[0]).localeCompare(String(b[0])))
 }
 
@@ -55,15 +55,17 @@ export function motionCoverage(shots = [], minConfidence = 0.5) {
   return Math.round((confident / shots.length) * 100)
 }
 
-export function filterShots(shots = [], mode = 'all') {
+export function filterShots(shots = [], mode = 'all', minConfidence = 0.5) {
   const ordered = sortedShots(shots)
+  const isConfident = (shot) => {
+    const motion = shot?.motion
+    return motion && motion.label !== 'mixed/uncertain' && Number(motion.confidence) >= minConfidence
+  }
   if (mode === 'moving') {
-    return ordered.filter((shot) => shot?.motion && !['static', 'mixed/uncertain'].includes(shot.motion.label))
+    return ordered.filter((shot) => isConfident(shot) && shot.motion.label !== 'static')
   }
-  if (mode === 'static') return ordered.filter((shot) => shot?.motion?.label === 'static')
-  if (mode === 'uncertain') {
-    return ordered.filter((shot) => !shot?.motion || shot.motion.label === 'mixed/uncertain')
-  }
+  if (mode === 'static') return ordered.filter((shot) => isConfident(shot) && shot.motion.label === 'static')
+  if (mode === 'uncertain') return ordered.filter((shot) => !isConfident(shot))
   if (mode === 'notes') return ordered.filter((shot) => (shot?.warnings || []).length > 0)
   return ordered
 }

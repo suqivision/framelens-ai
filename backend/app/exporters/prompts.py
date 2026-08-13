@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+from app.core.motion import MOTION_CONFIDENCE_THRESHOLD
 from app.models.analysis import PromptFields, ShotAnalysis
 
 
 def build_prompt_fields(shot: ShotAnalysis) -> PromptFields:
     semantic = shot.semantic
     motion_label = None
-    if shot.motion is not None and shot.motion.label != "mixed/uncertain":
+    if (
+        shot.motion is not None
+        and shot.motion.label != "mixed/uncertain"
+        and shot.motion.confidence >= MOTION_CONFIDENCE_THRESHOLD
+    ):
         motion_label = shot.motion.label
 
     palette = ", ".join(shot.image_metrics.palette) or None

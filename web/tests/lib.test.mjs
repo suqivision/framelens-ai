@@ -86,3 +86,18 @@ test('blueprint export URL and cleanup request use the job id safely', async () 
     globalThis.fetch = original
   }
 })
+
+test('FastAPI validation arrays become readable API errors', async () => {
+  const original = globalThis.fetch
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    detail: [{ loc: ['body', 'file'], msg: 'Field required', type: 'missing' }],
+  }), {
+    status: 422,
+    headers: { 'content-type': 'application/json' },
+  })
+  try {
+    await assert.rejects(() => getAnalysisStatus('bad'), /Field required/)
+  } finally {
+    globalThis.fetch = original
+  }
+})

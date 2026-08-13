@@ -87,7 +87,10 @@ async function startAnalysis(file) {
 
   try {
     const { job_id: jobId } = await createAnalysis(file)
-    if (token !== pollToken) return
+    if (token !== pollToken) {
+      deleteAnalysis(jobId).catch(() => {})
+      return
+    }
     activeJobId = jobId
     currentResult = await waitForResult(jobId, token, file.name)
     if (token !== pollToken) return

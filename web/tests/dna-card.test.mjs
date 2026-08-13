@@ -28,7 +28,7 @@ test('buildDnaCardModel keeps the share card compact and honest', () => {
   assert.equal(model.title, 'reference.mp4')
   assert.equal(model.shots.length, 6)
   assert.equal(model.palette.length, 5)
-  assert.deepEqual(model.motion.slice(0, 2), [['pan-right', 5], ['mixed/uncertain', 3]])
+  assert.deepEqual(model.motion.slice(0, 2), [['pan-right', 5], ['static', 2]])
   assert.equal(model.shotCount, 10)
   assert.equal(model.motionCoverage, 60)
 })

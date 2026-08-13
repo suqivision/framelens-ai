@@ -3,13 +3,18 @@ from __future__ import annotations
 from collections import Counter
 from statistics import mean, median
 
+from app.core.motion import MOTION_CONFIDENCE_THRESHOLD
 from app.models.analysis import ShotAnalysis, VideoSummary
 
 
 def summarize_video(shots: list[ShotAnalysis]) -> VideoSummary:
     durations = [float(shot.timing.duration_seconds) for shot in shots]
     motion_distribution = Counter(
-        shot.motion.label for shot in shots if shot.motion is not None
+        shot.motion.label
+        for shot in shots
+        if shot.motion is not None
+        and shot.motion.label != "mixed/uncertain"
+        and shot.motion.confidence >= MOTION_CONFIDENCE_THRESHOLD
     )
     motion_intensities = [
         float(shot.motion.global_intensity + shot.motion.residual_intensity)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Callable
 from uuid import uuid4
@@ -17,6 +18,9 @@ from app.exporters.prompts import build_prompt_fields
 from app.models.analysis import ImageMetrics, KeyframeSet, ShotAnalysis, ShotTiming, VideoAnalysis
 
 
+_MOTION_MAX_DIMENSION = 960
+
+
 class AnalysisPipeline:
     def __init__(self, work_root: Path):
         self.work_root = Path(work_root)
@@ -25,13 +29,17 @@ class AnalysisPipeline:
         if workspace is not None:
             explicit = Path(workspace)
             explicit.parent.mkdir(parents=True, exist_ok=True)
-            explicit.mkdir(parents=False, exist_ok=False)
+            explicit.mkdir(parents=False, exist_ok=False, mode=0o700)
+            if os.name != "nt":
+                explicit.chmod(0o700)
             return explicit
 
         self.work_root.mkdir(parents=True, exist_ok=True)
         safe_stem = Path(safe_filename(video_path.name)).stem or "video"
         generated = self.work_root / f"{safe_stem}-{uuid4().hex[:8]}"
-        generated.mkdir(parents=False, exist_ok=False)
+        generated.mkdir(parents=False, exist_ok=False, mode=0o700)
+        if os.name != "nt":
+            generated.chmod(0o700)
         return generated
 
     @staticmethod
@@ -51,6 +59,17 @@ class AnalysisPipeline:
         finally:
             cap.release()
         return output
+
+
+    @staticmethod
+    def _resize_motion_frame(frame: np.ndarray) -> np.ndarray:
+        height, width = frame.shape[:2]
+        largest = max(height, width)
+        if largest <= _MOTION_MAX_DIMENSION:
+            return frame
+        scale = _MOTION_MAX_DIMENSION / float(largest)
+        target = (max(1, round(width * scale)), max(1, round(height * scale)))
+        return cv2.resize(frame, target, interpolation=cv2.INTER_AREA)
 
     @staticmethod
     def _motion_timestamps(boundary: ShotBoundary, count: int = 12) -> list[float]:
@@ -151,7 +170,9 @@ class AnalysisPipeline:
                 motion_samples = self._read_frames_at(
                     video_path, self._motion_timestamps(boundary)
                 )
-                shot.motion = analyze_motion([frame for _, frame in motion_samples])
+                shot.motion = analyze_motion(
+                    [self._resize_motion_frame(frame) for _, frame in motion_samples]
+                )
             except Exception as exc:
                 shot.motion = None
                 shot.warnings.append(f"Motion analysis failure: {exc}")

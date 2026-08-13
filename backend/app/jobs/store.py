@@ -30,6 +30,7 @@ class JobRecord:
     error: str | None = None
     workspace: Path | None = None
     result: VideoAnalysis | None = None
+    delete_requested: bool = False
 
 
 class JobStore:
@@ -70,6 +71,9 @@ class JobStore:
 
     def set_failed(self, job_id: str, error: str) -> None:
         self._mutate(job_id, status="failed", stage="failed", error=error)
+
+    def request_delete(self, job_id: str) -> None:
+        self._mutate(job_id, delete_requested=True)
 
     def delete(self, job_id: str) -> JobRecord | None:
         with self._lock:

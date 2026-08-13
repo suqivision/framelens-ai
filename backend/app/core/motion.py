@@ -9,6 +9,9 @@ import numpy as np
 from app.models.analysis import MotionAnalysis, MotionLabel
 
 
+MOTION_CONFIDENCE_THRESHOLD = 0.5
+
+
 @dataclass(frozen=True, slots=True)
 class TransformSignals:
     dx: float
@@ -36,11 +39,15 @@ def interpret_transform(signals: TransformSignals) -> tuple[MotionLabel, float]:
     if inliers < 0.35:
         return "mixed/uncertain", _clamp01(inliers * 0.8)
 
+    # dx/dy are fractions of frame width/height, not raw pixels. This keeps
+    # classification stable across 160p, 1080p, and 4K sources.
     translation = hypot(dx, dy)
     rotation_strength = abs(rotation) / 2.5
-    translation_strength = translation / 8.0
+    translation_strength = translation / 0.025
     if abs(rotation) >= 2.5 and rotation_strength >= translation_strength * 1.1:
-        label: MotionLabel = "roll-right" if rotation > 0 else "roll-left"
+        # The estimated transform follows the image. Camera roll is opposite the
+        # observed image rotation, just like pan/tilt direction.
+        label: MotionLabel = "roll-left" if rotation > 0 else "roll-right"
         return label, _confidence(inliers, min(1.0, rotation_strength))
 
     if scale >= 1.04:
@@ -48,20 +55,22 @@ def interpret_transform(signals: TransformSignals) -> tuple[MotionLabel, float]:
     if scale <= 0.96:
         return "pull-out", _confidence(inliers, min(1.0, (1.0 - scale) / 0.08))
 
-    if abs(dx) >= 8.0 and abs(dx) >= abs(dy) * 1.4:
-        label = "pan-right" if dx > 0 else "pan-left"
-        return label, _confidence(inliers, min(1.0, abs(dx) / 16.0))
+    if abs(dx) >= 0.012 and abs(dx) >= abs(dy) * 1.4:
+        # The affine transform follows image features. Camera movement is the
+        # opposite direction: a right pan moves scene features left.
+        label = "pan-left" if dx > 0 else "pan-right"
+        return label, _confidence(inliers, min(1.0, abs(dx) / 0.03))
 
-    if abs(dy) >= 8.0 and abs(dy) >= abs(dx) * 1.4:
-        label = "tilt-down" if dy > 0 else "tilt-up"
-        return label, _confidence(inliers, min(1.0, abs(dy) / 16.0))
+    if abs(dy) >= 0.012 and abs(dy) >= abs(dx) * 1.4:
+        label = "tilt-up" if dy > 0 else "tilt-down"
+        return label, _confidence(inliers, min(1.0, abs(dy) / 0.03))
 
-    if translation < 3.0 and abs(scale - 1.0) < 0.015 and abs(rotation) < 1.0:
-        stillness = 1.0 - min(1.0, translation / 3.0 + abs(scale - 1.0) / 0.015 + abs(rotation) / 1.0)
+    if translation < 0.004 and abs(scale - 1.0) < 0.015 and abs(rotation) < 1.0:
+        stillness = 1.0 - min(1.0, translation / 0.004 + abs(scale - 1.0) / 0.015 + abs(rotation) / 1.0)
         return "static", _confidence(inliers, max(0.6, stillness))
 
     dominant = max(
-        min(1.0, translation / 12.0),
+        min(1.0, translation / 0.025),
         min(1.0, abs(scale - 1.0) / 0.05),
         min(1.0, abs(rotation) / 3.5),
     )
@@ -123,13 +132,18 @@ def _pair_transform(previous: np.ndarray, current: np.ndarray) -> tuple[Transfor
 
     a = float(matrix[0, 0])
     b = float(matrix[1, 0])
-    dx = float(matrix[0, 2])
-    dy = float(matrix[1, 2])
+    height, width = curr_gray.shape[:2]
+    center = np.array([width / 2.0, height / 2.0], dtype=np.float64)
+    linear = matrix[:, :2].astype(np.float64)
+    translation = matrix[:, 2].astype(np.float64)
+    transformed_center = linear @ center + translation
+    center_delta = transformed_center - center
+    dx = float(center_delta[0]) / max(1.0, float(width))
+    dy = float(center_delta[1]) / max(1.0, float(height))
     scale = sqrt(max(1e-12, a * a + b * b))
     rotation = degrees(atan2(b, a))
     inlier_ratio = float(inliers.mean()) if inliers is not None and inliers.size else 0.0
 
-    height, width = curr_gray.shape[:2]
     warped = cv2.warpAffine(prev_gray, matrix, (width, height), flags=cv2.INTER_LINEAR)
     border_y = max(2, int(height * 0.05))
     border_x = max(2, int(width * 0.05))
@@ -173,7 +187,7 @@ def analyze_motion(frames: list[np.ndarray]) -> MotionAnalysis:
         inlier_ratio=float(np.median([t.inlier_ratio for t in transforms])),
     )
     label, confidence = interpret_transform(aggregate)
-    translation_component = hypot(aggregate.dx, aggregate.dy) / 16.0
+    translation_component = hypot(aggregate.dx, aggregate.dy) / 0.04
     scale_component = abs(log(max(1e-6, aggregate.scale))) / log(1.08)
     rotation_component = abs(aggregate.rotation_deg) / 5.0
     global_intensity = min(100.0, (translation_component + scale_component + rotation_component) * 33.333)

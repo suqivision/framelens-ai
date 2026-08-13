@@ -46,8 +46,8 @@ test('shots are sorted chronologically and null motion is honest', () => {
   assert.equal(shotMotionLabel(analysis.shots[0]), 'unavailable')
 })
 
-test('motion distribution is sorted by frequency', () => {
-  assert.deepEqual(motionEntries(analysis.summary)[0], ['pan-right', 2])
+test('motion distribution is sorted by frequency and omits uncertain labels', () => {
+  assert.deepEqual(motionEntries(analysis.summary), [['pan-right', 2], ['static', 1]])
 })
 
 test('rhythm bars normalize relative shot duration', () => {
@@ -72,9 +72,10 @@ test('shot filters keep long analyses navigable', () => {
   const shots = [
     ...analysis.shots,
     { index: 4, timing: { start_seconds: 13 }, motion: { label: 'mixed/uncertain', confidence: 0.1 }, warnings: ['low texture'] },
+    { index: 5, timing: { start_seconds: 14 }, motion: { label: 'pan-left', confidence: 0.3 } },
   ]
   assert.deepEqual(filterShots(shots, 'moving').map((shot) => shot.index), [1, 3])
   assert.deepEqual(filterShots(shots, 'static').map((shot) => shot.index), [0])
-  assert.deepEqual(filterShots(shots, 'uncertain').map((shot) => shot.index), [2, 4])
+  assert.deepEqual(filterShots(shots, 'uncertain').map((shot) => shot.index), [2, 4, 5])
   assert.deepEqual(filterShots(shots, 'notes').map((shot) => shot.index), [4])
 })

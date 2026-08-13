@@ -33,3 +33,17 @@ def test_summary_aggregates_duration_motion_and_palette():
     assert summary.rhythm == [1.0, 2.0, 6.0]
     assert summary.camera_motion_distribution == {"static": 2, "pan-right": 1}
     assert summary.dominant_palette[0] == "#111111"
+
+
+def test_motion_distribution_excludes_uncertain_and_low_confidence_labels():
+    shots = [
+        _shot(0, 1, "pan-right", "#111111"),
+        _shot(1, 1, "static", "#222222"),
+        _shot(2, 1, "mixed/uncertain", "#333333"),
+    ]
+    shots[1].motion.confidence = 0.4
+    shots[2].motion.confidence = 0.0
+
+    summary = summarize_video(shots)
+
+    assert summary.camera_motion_distribution == {"pan-right": 1}
