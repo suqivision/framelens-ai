@@ -36,7 +36,7 @@ No telemetry is included in v0.1.
 
 ## Development status
 
-FrameLens AI is currently in **v0.1 development**. The local backend core is implemented and tested. A React/TypeScript creator interface, visual DNA card, editable shot boundaries, semantic analyzer providers, and model-specific prompt adapters are planned next.
+FrameLens AI is currently in **v0.1 development**. The local analysis core and zero-build creator interface are implemented: upload a clip, watch real analysis progress, inspect Video DNA / Shot DNA, preview keyframes, copy deterministic prompts, export JSON / Markdown, and save a Visual DNA PNG. Editable shot boundaries, semantic analyzer providers, and model-specific prompt adapters come next.
 
 This repository does not claim production readiness yet. The goal of the first release is a small, inspectable, genuinely useful reverse-engineering pipeline rather than a landing page containing seventeen half-built products.
 
@@ -55,25 +55,30 @@ cd framelens-ai
 python -m venv .venv
 ```
 
-Activate the virtual environment, then install the backend:
+Activate the virtual environment, then install FrameLens:
 
 ```bash
 python -m pip install -e 'backend[test]'
 ```
 
-### Run tests
-
-```bash
-python -m pytest backend/tests -q
-```
-
-### Start the local API
+### Start FrameLens
 
 ```bash
 uvicorn app.main:app --app-dir backend --reload
 ```
 
-Then open the API documentation at `http://127.0.0.1:8000/docs`.
+Open **`http://127.0.0.1:8000/`**. The creator interface is served directly by FastAPI, so end users do not need Node, npm, a cloud account, or an AI API key.
+
+The API documentation remains available at `http://127.0.0.1:8000/docs`.
+
+### Run tests
+
+```bash
+python -m pytest backend/tests -q
+node --test web/tests/*.test.mjs
+```
+
+Node is only needed by contributors running the tiny dependency-free browser-module test suite; it is not required to run the app.
 
 ### Analyze through the API
 
@@ -85,6 +90,18 @@ curl -X POST http://127.0.0.1:8000/api/analysis \
 ```
 
 Use the returned `job_id` to read status and, when complete, retrieve the canonical analysis JSON.
+
+## Creator interface
+
+The v0.1 UI deliberately uses browser-native HTML, CSS, ES modules, and Canvas rather than a second frontend dependency stack. That keeps installation to Python + FFmpeg while still providing a dense creator workspace:
+
+- real backend progress instead of decorative fake loading
+- Video DNA headline metrics, rhythm, motion distribution, and dominant palette
+- chronological shot cards with hero keyframes and timecodes
+- per-shot Motion DNA, image measurements, warnings, and confidence
+- universal prompt reconstruction that omits unknown fields
+- JSON and Markdown downloads
+- shareable Visual DNA PNG generated locally in the browser
 
 ## Example Shot DNA
 
@@ -142,6 +159,8 @@ motion analysis ───┼─→ canonical Shot DNA
        JSON / Markdown / prompts
                   ↓
               local API
+                  ↓
+        zero-build creator UI
 ```
 
 The backend is split into focused modules under `backend/app/core`, while exporters consume the canonical Pydantic analysis model instead of rerunning video analysis.
@@ -158,8 +177,10 @@ PySceneDetect is the preferred scene detector when installed. A lightweight Open
 - [x] Universal prompt adapter
 - [x] JSON and Markdown exports
 - [x] Local asynchronous FastAPI jobs
-- [ ] React + TypeScript creator UI
-- [ ] Visual DNA share card
+- [x] Zero-build local creator UI
+- [x] Real analysis progress in the UI
+- [x] Visual DNA share card PNG
+- [x] Safe keyframe artifact serving
 - [ ] Editable shot boundaries
 - [ ] Optional semantic analyzer providers
 - [ ] Seedance / Kling / Veo / Grok prompt adapters after tested formatting rules exist
