@@ -59,9 +59,13 @@ def _run_job(
     pipeline: AnalysisPipeline,
     store: JobStore,
 ) -> None:
-    store.set_running(job_id, "analyzing")
+    store.set_running(job_id, "probing", 0.01)
     try:
-        result = pipeline.analyze(video_path, workspace=workspace)
+        result = pipeline.analyze(
+            video_path,
+            workspace=workspace,
+            on_progress=lambda stage, progress: store.set_running(job_id, stage, progress),
+        )
     except Exception as exc:
         store.set_failed(job_id, str(exc))
         return
@@ -124,6 +128,7 @@ def get_analysis_status(job_id: str, store: JobStore = Depends(get_job_store)) -
         job_id=record.job_id,
         status=record.status,
         stage=record.stage,
+        progress=record.progress,
         error=record.error,
     )
 

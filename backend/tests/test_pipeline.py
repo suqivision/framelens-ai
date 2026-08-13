@@ -42,3 +42,19 @@ def test_pipeline_uses_explicit_workspace(two_scene_video: Path, tmp_path: Path)
     assert workspace.is_dir()
     assert any((workspace / shot.keyframes.hero).exists() for shot in analysis.shots if shot.keyframes.hero)
     assert not list((tmp_path / "work").glob("*")) if (tmp_path / "work").exists() else True
+
+
+def test_pipeline_reports_monotonic_progress(two_scene_video: Path, tmp_path: Path):
+    pipeline = AnalysisPipeline(tmp_path / "work")
+    events: list[tuple[str, float]] = []
+
+    pipeline.analyze(two_scene_video, on_progress=lambda stage, value: events.append((stage, value)))
+
+    assert events
+    assert events[0][0] == "probing"
+    assert any(stage == "detecting-scenes" for stage, _ in events)
+    assert any(stage == "analyzing-shots" for stage, _ in events)
+    assert events[-1][0] == "finalizing"
+    values = [value for _, value in events]
+    assert values == sorted(values)
+    assert all(0.0 <= value <= 1.0 for value in values)

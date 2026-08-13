@@ -13,9 +13,12 @@ class FakePipeline:
         self.seen_paths: list[Path] = []
         self.seen_workspaces: list[Path | None] = []
 
-    def analyze(self, video_path: Path, workspace: Path | None = None) -> VideoAnalysis:
+    def analyze(self, video_path: Path, workspace: Path | None = None, on_progress=None) -> VideoAnalysis:
         self.seen_paths.append(Path(video_path))
         self.seen_workspaces.append(workspace)
+        if on_progress is not None:
+            on_progress("detecting-scenes", 0.2)
+            on_progress("analyzing-shots", 0.7)
         if workspace is not None:
             (workspace / "shots" / "000").mkdir(parents=True, exist_ok=True)
             (workspace / "shots" / "000" / "hero.jpg").write_bytes(b"hero")
@@ -170,3 +173,17 @@ def test_export_requires_completed_job(tmp_path: Path):
     response = client.get(f"/api/analysis/{record.job_id}/export/markdown")
 
     assert response.status_code == 409
+
+
+def test_job_status_exposes_unit_interval_progress(tmp_path: Path):
+    client, _, _ = _client(tmp_path)
+    response = client.post(
+        "/api/analysis",
+        files={"file": ("clip.mp4", b"fake-video", "video/mp4")},
+    )
+    job_id = response.json()["job_id"]
+
+    status = client.get(f"/api/analysis/{job_id}")
+
+    assert status.status_code == 200
+    assert status.json()["progress"] == 1.0

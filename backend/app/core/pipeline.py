@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Callable
 from uuid import uuid4
 
 import cv2
@@ -92,13 +93,24 @@ class AnalysisPipeline:
 
         return KeyframeSet(**relative), hero_frame, warnings
 
-    def analyze(self, video_path: Path, workspace: Path | None = None) -> VideoAnalysis:
+    def analyze(
+        self,
+        video_path: Path,
+        workspace: Path | None = None,
+        on_progress: Callable[[str, float], None] | None = None,
+    ) -> VideoAnalysis:
         video_path = Path(video_path)
         if not video_path.exists():
             raise FileNotFoundError(video_path)
 
+        def report(stage: str, progress: float) -> None:
+            if on_progress is not None:
+                on_progress(stage, min(1.0, max(0.0, float(progress))))
+
         workspace = self._create_workspace(video_path, workspace)
+        report("probing", 0.03)
         metadata = probe_video(video_path)
+        report("detecting-scenes", 0.10)
         boundaries = detect_scenes(video_path)
         if not boundaries:
             raise RuntimeError("No decodable video frames found")
@@ -106,7 +118,9 @@ class AnalysisPipeline:
         shots: list[ShotAnalysis] = []
         analysis_warnings: list[str] = []
 
-        for boundary in boundaries:
+        total_shots = max(1, len(boundaries))
+        for position, boundary in enumerate(boundaries):
+            report("analyzing-shots", 0.16 + 0.70 * (position / total_shots))
             timing = ShotTiming(
                 start_seconds=boundary.start_seconds,
                 end_seconds=boundary.end_seconds,
@@ -144,8 +158,11 @@ class AnalysisPipeline:
 
             shot.prompt_fields = build_prompt_fields(shot)
             shots.append(shot)
+            report("analyzing-shots", 0.16 + 0.70 * ((position + 1) / total_shots))
 
+        report("summarizing", 0.92)
         summary = summarize_video(shots)
+        report("finalizing", 0.98)
         return VideoAnalysis(
             source_name=video_path.name,
             metadata=metadata,

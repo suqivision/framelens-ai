@@ -17,6 +17,7 @@ class JobStatus(BaseModel):
     job_id: str
     status: JobState
     stage: str
+    progress: float = 0.0
     error: str | None = None
 
 
@@ -25,6 +26,7 @@ class JobRecord:
     job_id: str
     status: JobState
     stage: str
+    progress: float = 0.0
     error: str | None = None
     workspace: Path | None = None
     result: VideoAnalysis | None = None
@@ -40,6 +42,7 @@ class JobStore:
             job_id=uuid4().hex,
             status="queued",
             stage="queued",
+            progress=0.0,
             workspace=workspace,
         )
         with self._lock:
@@ -54,11 +57,16 @@ class JobStore:
     def set_workspace(self, job_id: str, workspace: Path) -> None:
         self._mutate(job_id, workspace=Path(workspace))
 
-    def set_running(self, job_id: str, stage: str = "analyzing") -> None:
-        self._mutate(job_id, status="running", stage=stage, error=None)
+    def set_running(self, job_id: str, stage: str = "analyzing", progress: float | None = None) -> None:
+        changes = {"status": "running", "stage": stage, "error": None}
+        if progress is not None:
+            changes["progress"] = min(1.0, max(0.0, float(progress)))
+        self._mutate(job_id, **changes)
 
     def set_completed(self, job_id: str, result: VideoAnalysis) -> None:
-        self._mutate(job_id, status="completed", stage="completed", error=None, result=result)
+        self._mutate(
+            job_id, status="completed", stage="completed", progress=1.0, error=None, result=result
+        )
 
     def set_failed(self, job_id: str, error: str) -> None:
         self._mutate(job_id, status="failed", stage="failed", error=error)
