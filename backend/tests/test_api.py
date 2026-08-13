@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from app.api.analysis import get_analysis_root, get_job_store, get_pipeline, get_upload_root
 from app.jobs.store import JobStore
 from app.main import create_app
-from app.models.analysis import VideoAnalysis, VideoMetadata, VideoSummary
+from app.models.analysis import PromptFields, ShotAnalysis, ShotTiming, VideoAnalysis, VideoMetadata, VideoSummary
 
 
 class FakePipeline:
@@ -29,9 +29,15 @@ class FakePipeline:
                 video_codec="fake",
                 has_audio=False,
             ),
-            shots=[],
+            shots=[
+                ShotAnalysis(
+                    index=0,
+                    timing=ShotTiming(start_seconds=0, end_seconds=1, start_frame=0, end_frame=24),
+                    prompt_fields=PromptFields(camera_motion="pan-right", timing="1.0-second shot"),
+                )
+            ],
             summary=VideoSummary(
-                shot_count=0,
+                shot_count=1,
                 average_shot_duration=0,
                 median_shot_duration=0,
                 shortest_shot_duration=0,
@@ -121,3 +127,46 @@ def test_artifact_endpoint_rejects_path_traversal(tmp_path: Path):
     response = client.get(f"/api/analysis/{job_id}/artifacts/%2E%2E/%2E%2E/etc/passwd")
 
     assert response.status_code in {400, 404}
+
+
+def test_export_endpoints_return_completed_analysis(tmp_path: Path):
+    client, _, _ = _client(tmp_path)
+    response = client.post(
+        "/api/analysis",
+        files={"file": ("clip.mp4", b"fake-video", "video/mp4")},
+    )
+    job_id = response.json()["job_id"]
+
+    json_export = client.get(f"/api/analysis/{job_id}/export/json")
+    markdown_export = client.get(f"/api/analysis/{job_id}/export/markdown")
+    prompt = client.get(f"/api/analysis/{job_id}/shots/0/prompt")
+
+    assert json_export.status_code == 200
+    assert json_export.json()["source_name"] == "clip.mp4"
+    assert "attachment" in json_export.headers["content-disposition"]
+    assert markdown_export.status_code == 200
+    assert "# FrameLens Analysis: clip.mp4" in markdown_export.text
+    assert prompt.status_code == 200
+    assert "camera movement: pan-right" in prompt.text
+
+
+def test_prompt_endpoint_rejects_invalid_shot_index(tmp_path: Path):
+    client, _, _ = _client(tmp_path)
+    response = client.post(
+        "/api/analysis",
+        files={"file": ("clip.mp4", b"fake-video", "video/mp4")},
+    )
+    job_id = response.json()["job_id"]
+
+    response = client.get(f"/api/analysis/{job_id}/shots/99/prompt")
+
+    assert response.status_code == 404
+
+
+def test_export_requires_completed_job(tmp_path: Path):
+    client, store, _ = _client(tmp_path)
+    record = store.create()
+
+    response = client.get(f"/api/analysis/{record.job_id}/export/markdown")
+
+    assert response.status_code == 409

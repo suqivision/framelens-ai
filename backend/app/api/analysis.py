@@ -4,12 +4,14 @@ import tempfile
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
 from app.core.ffmpeg import safe_filename
 from app.core.pipeline import AnalysisPipeline
 from app.jobs.store import JobStatus, JobStore
+from app.exporters.markdown_export import render_markdown
+from app.exporters.prompts import render_universal_prompt
 from app.models.analysis import VideoAnalysis
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
@@ -23,6 +25,16 @@ _pipeline = AnalysisPipeline(Path(tempfile.gettempdir()) / "framelens-analysis")
 class CreateJobResponse(BaseModel):
     job_id: str
 
+
+
+
+def _completed_result(job_id: str, store: JobStore) -> VideoAnalysis:
+    record = store.get(job_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Analysis job not found")
+    if record.status != "completed" or record.result is None:
+        raise HTTPException(status_code=409, detail="Analysis is not completed")
+    return record.result
 
 def get_job_store() -> JobStore:
     return _store
@@ -118,12 +130,7 @@ def get_analysis_status(job_id: str, store: JobStore = Depends(get_job_store)) -
 
 @_router.get("/{job_id}/result", response_model=VideoAnalysis)
 def get_analysis_result(job_id: str, store: JobStore = Depends(get_job_store)) -> VideoAnalysis:
-    record = store.get(job_id)
-    if record is None:
-        raise HTTPException(status_code=404, detail="Analysis job not found")
-    if record.status != "completed" or record.result is None:
-        raise HTTPException(status_code=409, detail="Analysis is not completed")
-    return record.result
+    return _completed_result(job_id, store)
 
 
 router = _router
@@ -146,3 +153,38 @@ def get_analysis_artifact(
     if not candidate.is_file():
         raise HTTPException(status_code=404, detail="Artifact not found")
     return FileResponse(candidate)
+
+
+@_router.get("/{job_id}/export/json")
+def export_analysis_json(job_id: str, store: JobStore = Depends(get_job_store)) -> Response:
+    analysis = _completed_result(job_id, store)
+    filename = f"{Path(safe_filename(analysis.source_name)).stem or 'analysis'}-framelens.json"
+    return Response(
+        content=analysis.model_dump_json(indent=2, exclude_none=True),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@_router.get("/{job_id}/export/markdown")
+def export_analysis_markdown(
+    job_id: str, store: JobStore = Depends(get_job_store)
+) -> PlainTextResponse:
+    analysis = _completed_result(job_id, store)
+    filename = f"{Path(safe_filename(analysis.source_name)).stem or 'analysis'}-framelens.md"
+    return PlainTextResponse(
+        content=render_markdown(analysis),
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@_router.get("/{job_id}/shots/{shot_index}/prompt")
+def get_shot_prompt(
+    job_id: str, shot_index: int, store: JobStore = Depends(get_job_store)
+) -> PlainTextResponse:
+    analysis = _completed_result(job_id, store)
+    shot = next((item for item in analysis.shots if item.index == shot_index), None)
+    if shot is None:
+        raise HTTPException(status_code=404, detail="Shot not found")
+    return PlainTextResponse(render_universal_prompt(shot.prompt_fields))
