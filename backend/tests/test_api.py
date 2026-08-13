@@ -187,3 +187,24 @@ def test_job_status_exposes_unit_interval_progress(tmp_path: Path):
 
     assert status.status_code == 200
     assert status.json()["progress"] == 1.0
+
+
+def test_root_serves_creator_web_app():
+    client = TestClient(create_app())
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert "FrameLens AI" in response.text
+    assert 'id="upload-zone"' in response.text
+
+
+def test_assets_are_served_without_shadowing_api():
+    client = TestClient(create_app())
+
+    css = client.get("/assets/styles.css")
+    health = client.get("/api/health")
+
+    assert css.status_code == 200
+    assert "--bg" in css.text
+    assert health.status_code == 200
