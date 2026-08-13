@@ -16,6 +16,17 @@ def candidate_timestamps(boundary: ShotBoundary) -> dict[str, float]:
     midpoint = boundary.start_seconds + duration / 2.0
     start = min(boundary.end_seconds, boundary.start_seconds + inset)
     end = max(boundary.start_seconds, boundary.end_seconds - inset)
+
+    # Scene end timestamps are exclusive. For short clips, an inset measured only in
+    # seconds can still land after the final decodable frame, where FFmpeg exits 0
+    # without producing an image. Cap the end sample to the start time of the last
+    # frame represented by this boundary.
+    frame_count = boundary.end_frame - boundary.start_frame
+    if frame_count > 0:
+        frame_interval = duration / frame_count
+        last_frame_start = boundary.end_seconds - frame_interval
+        end = min(end, max(boundary.start_seconds, last_frame_start))
+
     return {"start": start, "middle": midpoint, "end": end}
 
 

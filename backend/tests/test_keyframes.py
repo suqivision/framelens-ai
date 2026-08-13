@@ -24,3 +24,13 @@ def test_select_hero_prefers_sharper_stable_frame():
     sharp[1::2, 1::2] = 0
     samples = [(1.5, flat), (2.0, sharp), (2.5, flat)]
     assert select_hero_timestamp(b, samples) == 2.0
+
+
+def test_candidate_end_timestamp_targets_last_decodable_frame_not_exclusive_boundary():
+    # 18 frames at 12 fps span [0.0, 1.5), so the last real frame starts at 17/12.
+    b = boundary_from_values(1, 0.75, 1.5, 9, 18)
+
+    ts = candidate_timestamps(b)
+
+    assert ts["end"] <= 17 / 12
+    assert ts["end"] > ts["middle"]
