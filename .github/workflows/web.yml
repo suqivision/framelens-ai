@@ -1,0 +1,24 @@
+name: Web tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run dependency-free web tests
+        run: node --test web/tests/*.test.mjs
+
+      - name: Check browser module syntax
+        run: |
+          find web/assets -name '*.js' -print0 | xargs -0 -n1 node --check

@@ -100,11 +100,13 @@ Backend:
 - Pillow
 
 Frontend (phase 2):
-- React + TypeScript + Vite
+- zero-build HTML/CSS/ES Modules served by FastAPI
+- browser-native Canvas for Visual DNA PNG export
 
 Testing:
 - pytest backend
-- Vitest + React Testing Library frontend
+- Node.js built-in test runner for pure frontend modules
+- browser smoke checks for the served local app
 
 Repository structure:
 
@@ -119,7 +121,7 @@ framelens-ai/
 │  │  ├─ providers/
 │  │  └─ main.py
 │  └─ tests/
-├─ frontend/
+├─ web/
 ├─ docs/
 ├─ examples/
 ├─ scripts/
@@ -169,3 +171,8 @@ v0.1.0 is ready when a fresh user can install, analyze a synthetic or personal c
 ## Open-source Presentation
 
 README should communicate usefulness within 30 seconds with one hero sentence, demo media, before/after breakdown, quick start, features, architecture, roadmap and contribution instructions. Artificial stars, fake issues, fake contributors or fabricated adoption metrics are excluded.
+
+
+## v0.1 Frontend Packaging Decision
+
+The first public UI is intentionally zero-build: plain HTML, CSS and browser-native ES modules served by FastAPI. This removes the Node/npm install requirement for end users, keeps the local-first quick start to Python + FFmpeg, and avoids a second dependency ecosystem before real users prove that a larger frontend framework is necessary. A framework migration remains possible later because the UI consumes the same canonical HTTP API.
